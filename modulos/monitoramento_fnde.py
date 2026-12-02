@@ -432,17 +432,32 @@ def _carregar_siafim_2026() -> tuple[list[dict], dict]:
             ]
             linha_fim = min(prox_linhas_mesma_faixa) if prox_linhas_mesma_faixa else len(bruto)
 
-            # Garante que os pares (Qtd, Valor) fiquem restritos às colunas deste bloco [col_inicio, col_fim)
+            # Na planilha SIAFIM, o título do mês fica sobre a coluna de VALOR (R$)
+            # e a coluna de QUANTIDADE fica imediatamente à esquerda.
+            # Ex.: [Quantidade Mar] [Valor Mar] [Quantidade Abr] [Valor Abr].
+            #
+            # Portanto, c_idx é sempre a coluna do valor; não devemos usar c_idx + 1,
+            # pois essa posição já pode pertencer à quantidade do mês seguinte.
             colunas_meses_detalhe: dict[int, tuple[int, int | None]] = {}
-            cols_ordenadas = sorted(colunas_meses.items(), key=lambda x: x[1])
-            for pos, (m_idx, c_idx) in enumerate(cols_ordenadas):
-                prox_c_idx = cols_ordenadas[pos + 1][1] if pos + 1 < len(cols_ordenadas) else col_fim
-                if prox_c_idx - c_idx >= 2:
-                    # Na planilha: 1ª coluna do mês = Quantidade, 2ª coluna do mês = Valor R$
-                    colunas_meses_detalhe[m_idx] = (c_idx + 1, c_idx)
-                else:
-                    # Coluna única no mês (ex: Setembro com apenas R$ -)
-                    colunas_meses_detalhe[m_idx] = (c_idx, None)
+            cabecalhos_valor = set(colunas_meses.values())
+
+            for m_idx, c_val in colunas_meses.items():
+                c_qtd = c_val - 1
+
+                # Só aceita a coluna anterior como quantidade se ela estiver dentro
+                # do bloco e não for V.U., Unidade ou outro cabeçalho de mês.
+                quantidade_valida = (
+                    c_qtd >= col_inicio
+                    and c_qtd < col_fim
+                    and c_qtd != col_vu_idx
+                    and c_qtd != col_unid_idx
+                    and c_qtd not in cabecalhos_valor
+                )
+
+                colunas_meses_detalhe[m_idx] = (
+                    c_val,
+                    c_qtd if quantidade_valida else None,
+                )
 
             coop_atual: str | None = None
 
