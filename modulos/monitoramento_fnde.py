@@ -322,40 +322,6 @@ def _carregar_siafim_2026() -> tuple[list[dict], dict]:
         if bruto.empty:
             return _contingencia("a planilha veio vazia")
 
-        # O quadro da esquerda contém a linha "Total Mensal" de cada contrato.
-        # Ela é a fonte oficial dos cards e gráficos; o quadro da direita é
-        # apenas o detalhamento por produto e não deve ser somado novamente.
-        cooperativa_atual = None
-        resumo_mensal = {}
-        for linha_idx in range(len(bruto)):
-            linha = bruto.iloc[linha_idx].tolist()
-            for coluna in range(min(3, len(linha))):
-                sigla = _sigla_cooperativa(linha[coluna])
-                if sigla:
-                    cooperativa_atual = sigla
-                    break
-
-            texto_linha = " ".join(_normalizar(v) for v in linha[:3])
-            if "TOTAL MENSAL" in texto_linha and cooperativa_atual:
-                valores_mensais = [
-                    round(_valor_numero(bruto.iloc[linha_idx, coluna]), 2)
-                    for coluna in range(2, min(11, bruto.shape[1]))
-                ]
-                valores_mensais += [0.0] * (9 - len(valores_mensais))
-                resumo_mensal[cooperativa_atual] = valores_mensais[:9]
-
-        info["resumo_mensal"] = resumo_mensal
-        cooperativas_sem_resumo = [
-            sigla for sigla in ("ASSOCENE", "COPAF", "COODAPISJG", "COOPANORTE")
-            if sigla not in resumo_mensal
-        ]
-        if cooperativas_sem_resumo:
-            info["avisos"].append(
-                "Não foi localizada a linha 'Total Mensal' para: "
-                + ", ".join(cooperativas_sem_resumo)
-                + ". Os cards usarão o detalhamento disponível apenas como contingência de cálculo."
-            )
-
         # Mapeamento de referência para V.U., Unidade e Cooperativa de cada produto
         produto_para_coop = {
             _normalizar(p["nome"]): g["cooperativa"]
@@ -1089,25 +1055,11 @@ def render() -> None:
         )
     for aviso in info_siafim["avisos"]:
         st.warning(aviso)
-    # Cards, resumo e gráfico usam o consolidado oficial "Total Mensal" do
-    # quadro esquerdo. O detalhamento por produto permanece separado na tabela HTML.
-    resumo_mensal = info_siafim.get("resumo_mensal", {})
-    if len(resumo_mensal) == 4:
-        registros_resumo = []
-        for sigla, valores in resumo_mensal.items():
-            nome_cooperativa = META_COOP_SIAFIM[sigla]["nome_completo"]
-            for idx, mes_label in enumerate(MESES):
-                registros_resumo.append({
-                    "Sigla": sigla,
-                    "Cooperativa": nome_cooperativa,
-                    "Produto": "Total consolidado",
-                    "Mês": mes_label,
-                    "Valor executado": float(valores[idx]),
-                    "Quantidade": 0,
-                })
-        base_mensal = pd.DataFrame(registros_resumo)
-    else:
-        base_mensal = _construir_base_mensal_siafim(dados_siafim)
+    # Cards, gráficos e resumo usam a mesma base detalhada por produto
+    # exibida na tabela abaixo. Isso evita somar colunas de quantidade ou
+    # depender da linha "Total Mensal", cuja posição pode variar na planilha.
+    # Cada produto/mês já foi lido com o par correto (Quantidade, Valor R$).
+    base_mensal = _construir_base_mensal_siafim(dados_siafim)
 
     base_mensal["Cooperativa"] = base_mensal["Cooperativa"].replace(
         {NOME_COOPANORTE_ANTERIOR: NOME_COOPANORTE}
@@ -1162,16 +1114,11 @@ def render() -> None:
     with c4:
         _card("Saldo a executar", saldo, "Diferença entre a meta e o executado", "laranja")
 
-    # Resumo conferido das 4 cooperativas e totais consolidados
-    if len(resumo_mensal) == 4:
-        totais_conferencia = {
-            sigla: sum(valores) for sigla, valores in resumo_mensal.items()
-        }
-    else:
-        totais_conferencia = {
-            g["cooperativa"]: sum(sum(p["valores"]) for p in g["produtos"])
-            for g in dados_siafim
-        }
+    # Conferência calculada da mesma base que alimenta cards e gráfico.
+    totais_conferencia = (
+        base_mensal.groupby("Sigla")["Valor executado"].sum().to_dict()
+        if not base_mensal.empty else {}
+    )
     st.caption(
         "Conferência SIAFIM 2026 (4 cooperativas): "
         + " • ".join(f"{coop}: {_moeda(totais_conferencia.get(coop, 0.0))}" for coop in ["ASSOCENE", "COODAPISJG", "COOPANORTE", "COPAF"])
