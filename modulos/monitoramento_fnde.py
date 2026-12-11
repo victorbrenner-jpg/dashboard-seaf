@@ -42,7 +42,7 @@ MESES_SIAFIM_MAP = [
     ("Set", ["SET", "SETEMBRO", "SET/2026"]),
     ("Out", ["OUT", "OUTUBRO", "OUT/2026"]),
     ("Nov", ["NOV", "NOVEMBRO", "NOV/2026"]),
-    ("Dez", ["DEZ", "DEZEMBRO", "DEZ/2026"]),
+    ("Dez", ["DEZ", "DEZEMBRO", "DEZ/2026", "DEZ-2026"]),
 ]
 
 COOPERATIVAS = {
@@ -819,7 +819,6 @@ def _html_tabela_siafim_2026(dados_cooperativas: list[dict], filtro_inicial: str
             </svg>`;
 
         const cooperativasData = {dados_json};
-        const NUM_MESES = {len(MESES)};
         const fmtBRL = new Intl.NumberFormat('pt-BR', {{ style: 'currency', currency: 'BRL' }});
         const fmtInt = new Intl.NumberFormat('pt-BR', {{ maximumFractionDigits: 0 }});
 
@@ -863,8 +862,8 @@ def _html_tabela_siafim_2026(dados_cooperativas: list[dict], filtro_inicial: str
                 ? cooperativasData
                 : cooperativasData.filter(g => g.cooperativa === filtroCoopAtual);
 
-            let totalGeralMesesVal = Array(NUM_MESES).fill(0);
-            let totalGeralMesesQtd = Array(NUM_MESES).fill(0);
+            let totalGeralMesesVal = Array({len(MESES)}).fill(0);
+            let totalGeralMesesQtd = Array({len(MESES)}).fill(0);
             let totalGeralPeriodoVal = 0;
             let totalGeralPeriodoQtd = 0;
 
@@ -884,8 +883,8 @@ def _html_tabela_siafim_2026(dados_cooperativas: list[dict], filtro_inicial: str
             let htmlBody = "";
 
             gruposVisiveis.forEach(grupo => {{
-                let subMesesVal = Array(NUM_MESES).fill(0);
-                let subMesesQtd = Array(NUM_MESES).fill(0);
+                let subMesesVal = Array({len(MESES)}).fill(0);
+                let subMesesQtd = Array({len(MESES)}).fill(0);
                 let subTotalCoopVal = 0;
                 let subTotalCoopQtd = 0;
 
