@@ -29,7 +29,7 @@ META_COOPERATIVAS = TOTAL_RECEBIDO * PERCENTUAL_COOPERATIVAS
 
 MESES = [
     "Mar/2026", "Abr/2026", "Mai/2026", "Jun/2026", "Jul/2026",
-    "Ago/2026", "Set/2026", "Out/2026", "Nov/2026",
+    "Ago/2026", "Set/2026", "Out/2026", "Nov/2026", "Dez/2026",
 ]
 
 MESES_SIAFIM_MAP = [
@@ -42,6 +42,7 @@ MESES_SIAFIM_MAP = [
     ("Set", ["SET", "SETEMBRO", "SET/2026"]),
     ("Out", ["OUT", "OUTUBRO", "OUT/2026"]),
     ("Nov", ["NOV", "NOVEMBRO", "NOV/2026"]),
+    ("Dez", ["DEZ", "DEZEMBRO", "DEZ/2026"]),
 ]
 
 COOPERATIVAS = {
@@ -366,7 +367,7 @@ def _carregar_siafim_2026() -> tuple[list[dict], dict]:
                                 if m_idx not in encontrados_mes:
                                     encontrados_mes[m_idx] = c_idx
 
-                # Considera apenas o quadro que possui a série mensal (Março a Novembro)
+                # Considera apenas o quadro que possui a série mensal (Março a Dezembro)
                 if len(encontrados_mes) >= 5:
                     blocos_tabela.append({
                         "linha_cab": idx,
@@ -488,8 +489,8 @@ def _carregar_siafim_2026() -> tuple[list[dict], dict]:
                     if unidade in ("", "NAN"):
                         unidade = ref_unid
 
-                    valores = [0.0] * 9
-                    qtds = [0] * 9
+                    valores = [0.0] * len(MESES)
+                    qtds = [0] * len(MESES)
                     tem_dado = False
 
                     for m_idx, (c_val, c_qtd) in colunas_meses_detalhe.items():
@@ -617,7 +618,7 @@ def _html_tabela_siafim_2026(dados_cooperativas: list[dict], filtro_inicial: str
                         Execução SIAFIM — Agricultura Familiar 2026
                     </h2>
                     <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        Mar – Nov 2026
+                        Mar – Dez 2026
                     </span>
                 </div>
                 <p class="text-xs text-slate-500 mt-0.5">
@@ -665,8 +666,9 @@ def _html_tabela_siafim_2026(dados_cooperativas: list[dict], filtro_inicial: str
                             <th class="py-3 px-2.5 text-right min-w-[92px]">Setembro</th>
                             <th class="py-3 px-2.5 text-right min-w-[114px]">Outubro</th>
                             <th class="py-3 px-2.5 text-right min-w-[114px]">Novembro</th>
+                            <th class="py-3 px-2.5 text-right min-w-[114px]">Dezembro</th>
                             <th class="py-3 pl-3 pr-4 text-right min-w-[142px] bg-slate-100/80 text-slate-700 border-l border-slate-200">
-                                Total (Mar–Nov)
+                                Total (Mar–Dez)
                             </th>
                         </tr>
                     </thead>
@@ -817,6 +819,7 @@ def _html_tabela_siafim_2026(dados_cooperativas: list[dict], filtro_inicial: str
             </svg>`;
 
         const cooperativasData = {dados_json};
+        const NUM_MESES = {len(MESES)};
         const fmtBRL = new Intl.NumberFormat('pt-BR', {{ style: 'currency', currency: 'BRL' }});
         const fmtInt = new Intl.NumberFormat('pt-BR', {{ maximumFractionDigits: 0 }});
 
@@ -860,8 +863,8 @@ def _html_tabela_siafim_2026(dados_cooperativas: list[dict], filtro_inicial: str
                 ? cooperativasData
                 : cooperativasData.filter(g => g.cooperativa === filtroCoopAtual);
 
-            let totalGeralMesesVal = Array(9).fill(0);
-            let totalGeralMesesQtd = Array(9).fill(0);
+            let totalGeralMesesVal = Array(NUM_MESES).fill(0);
+            let totalGeralMesesQtd = Array(NUM_MESES).fill(0);
             let totalGeralPeriodoVal = 0;
             let totalGeralPeriodoQtd = 0;
 
@@ -881,8 +884,8 @@ def _html_tabela_siafim_2026(dados_cooperativas: list[dict], filtro_inicial: str
             let htmlBody = "";
 
             gruposVisiveis.forEach(grupo => {{
-                let subMesesVal = Array(9).fill(0);
-                let subMesesQtd = Array(9).fill(0);
+                let subMesesVal = Array(NUM_MESES).fill(0);
+                let subMesesQtd = Array(NUM_MESES).fill(0);
                 let subTotalCoopVal = 0;
                 let subTotalCoopQtd = 0;
 
@@ -1132,7 +1135,7 @@ def render() -> None:
         esquerda, direita = st.columns([1.18, .92], gap="large")
         with esquerda:
             st.markdown('<div class="fnde-subtitulo-grafico">Curva de execução mensal das cooperativas</div>', unsafe_allow_html=True)
-            st.caption("Evolução dos desembolsos consolidados por competência (Mar – Nov/2026)")
+            st.caption("Evolução dos desembolsos consolidados por competência (Mar – Dez/2026)")
             grafico_visual = grafico[grafico["Executado no mês"] > 0].copy()
             figura = go.Figure()
             if not grafico_visual.empty:
