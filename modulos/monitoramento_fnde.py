@@ -50,6 +50,8 @@ COOPERATIVAS = {
     "ASSOCENE — Associação de Orientação às Cooperativas do Nordeste": ("ASSOCENE",),
     "COOPANORTE — Cooperativa dos Pequenos Agricultores Familiares da Mata Norte": ("MATA NORTE", "COOPANORTE"),
     "COPAF — Cooperativa da Agricultura Familiar de Pernambuco": ("COPAF",),
+    "COODAPIS — Cooperativa da Agricultura Familiar Indígena e Assentados do Nordeste Brasileiro": ("COODAPIS", "AGRICULTURA FAMILIAR INDIGENA E ASSENTADOS DO NORDESTE BRASILEIRO"),
+    "CSF — Associação Cooperativa Sem Fronteiras": ("CSF", "ASSOCIACAO COOPERATIVA SEM FRONTEIRAS", "COOPERATIVA SEM FRONTEIRAS"),
 }
 NOME_COOPANORTE_ANTERIOR = "Cooperativa dos Pequenos Agricultores Familiares da Mata Norte"
 NOME_COOPANORTE = "COOPANORTE — Cooperativa dos Pequenos Agricultores Familiares da Mata Norte"
@@ -75,6 +77,27 @@ META_COOP_SIAFIM = {
         "corBadge": "bg-teal-50 text-teal-700 border-teal-200",
         "nome_completo": "COPAF — Cooperativa da Agricultura Familiar de Pernambuco",
     },
+    "COODAPIS": {
+        "contrato": "Contrato 1401.4045.2026",
+        "corBadge": "bg-cyan-50 text-cyan-700 border-cyan-200",
+        "nome_completo": "COODAPIS — Cooperativa da Agricultura Familiar Indígena e Assentados do Nordeste Brasileiro",
+    },
+    "CSF": {
+        "contrato": "Contrato 1401.4046.2026",
+        "corBadge": "bg-violet-50 text-violet-700 border-violet-200",
+        "nome_completo": "CSF — Associação Cooperativa Sem Fronteiras",
+    },
+}
+
+# O contrato é a referência principal para identificar o bloco, pois produtos
+# como BOLO e CREME DE FRUTAS também aparecem em outras cooperativas.
+CONTRATO_PARA_COOP = {
+    "1401.4086.2025": "ASSOCENE",
+    "1401.4087.2025": "COPAF",
+    "1401.4088.2025": "COODAPISJG",
+    "1401.4089.2025": "COOPANORTE",
+    "1401.4045.2026": "COODAPIS",
+    "1401.4046.2026": "CSF",
 }
 
 # Dados de contingência (valores exatos da aba Execução SIAFIM 2026 caso a rede oscile)
@@ -184,6 +207,34 @@ FALLBACK_SIAFIM_2026 = [
             },
         ],
     },
+    {
+        "cooperativa": "COODAPIS",
+        "contrato": "Contrato 1401.4045.2026",
+        "corBadge": "bg-cyan-50 text-cyan-700 border-cyan-200",
+        "produtos": [
+            {
+                "nome": "Bolo",
+                "vu": 6.53,
+                "unidade": "UND.",
+                "valores": [0, 0, 0, 0, 0, 0, 0, 0, 0, 515452.08],
+                "qtds": [0, 0, 0, 0, 0, 0, 0, 0, 0, 78936],
+            },
+        ],
+    },
+    {
+        "cooperativa": "CSF",
+        "contrato": "Contrato 1401.4046.2026",
+        "corBadge": "bg-violet-50 text-violet-700 border-violet-200",
+        "produtos": [
+            {
+                "nome": "Creme de Frutas",
+                "vu": 4.03,
+                "unidade": "UND.",
+                "valores": [0, 0, 0, 0, 0, 0, 0, 0, 0, 117603.46],
+                "qtds": [0, 0, 0, 0, 0, 0, 0, 0, 0, 29182],
+            },
+        ],
+    },
 ]
 
 
@@ -231,9 +282,14 @@ def _nome_cooperativa(nome: object) -> str | None:
 
 def _sigla_cooperativa(nome: object) -> str | None:
     texto = _normalizar(nome)
-    for sigla in ("ASSOCENE", "COODAPISJG", "COOPANORTE", "COPAF"):
+    # COODAPISJG deve ser testada antes de COODAPIS para evitar colisão de siglas.
+    for sigla in ("ASSOCENE", "COODAPISJG", "COOPANORTE", "COPAF", "COODAPIS", "CSF"):
         if sigla in texto:
             return sigla
+    if "ASSOCIACAO COOPERATIVA SEM FRONTEIRAS" in texto or "COOPERATIVA SEM FRONTEIRAS" in texto:
+        return "CSF"
+    if "AGRICULTURA FAMILIAR INDIGENA E ASSENTADOS DO NORDESTE BRASILEIRO" in texto:
+        return "COODAPIS"
     if "MATA NORTE" in texto:
         return "COOPANORTE"
     return None
@@ -428,12 +484,25 @@ def _carregar_siafim_2026() -> tuple[list[dict], dict]:
 
             coop_atual: str | None = None
 
-            # Verifica linhas imediatamente acima do cabeçalho deste bloco para detectar a cooperativa
+            # Identifica o contrato em qualquer coluna nas linhas imediatamente
+            # anteriores ao cabeçalho. Na aba Execução, o número do contrato fica
+            # na coluna C, enquanto o quadro de produtos começa na coluna N.
             for r_prev in range(max(0, linha_cab - 3), linha_cab):
-                for c_idx in range(col_inicio, min(col_inicio + 5, col_fim)):
-                    s = _sigla_cooperativa(bruto.iloc[r_prev, c_idx])
-                    if s:
-                        coop_atual = s
+                linha_anterior = bruto.iloc[r_prev].tolist()
+                texto_linha = " ".join(_normalizar(v) for v in linha_anterior if str(v or "").strip())
+                for contrato, sigla in CONTRATO_PARA_COOP.items():
+                    if contrato in texto_linha:
+                        coop_atual = sigla
+                        break
+                if coop_atual:
+                    break
+                # Compatibilidade com versões da planilha que exibem o nome
+                # da cooperativa acima do cabeçalho, sem número de contrato.
+                for valor in linha_anterior:
+                    sigla = _sigla_cooperativa(valor)
+                    if sigla:
+                        coop_atual = sigla
+                        break
 
             for idx in range(linha_cab + 1, linha_fim):
                 row = bruto.iloc[idx].tolist()
@@ -442,15 +511,19 @@ def _carregar_siafim_2026() -> tuple[list[dict], dict]:
 
                 # Detecta título de cooperativa nas colunas iniciais do bloco
                 sigla_encontrada = None
-                for c_idx in range(col_inicio, min(col_inicio + 4, col_fim)):
-                    s = _sigla_cooperativa(row[c_idx])
+                for valor_celula in row:
+                    s = _sigla_cooperativa(valor_celula)
                     if s:
                         sigla_encontrada = s
                         break
 
                 if sigla_encontrada:
                     coop_atual = sigla_encontrada
-                    continue
+                    # Em alguns blocos, o nome da cooperativa e o primeiro
+                    # produto aparecem na mesma linha (ex.: COODAPIS + BOLO).
+                    # Só pula a linha quando ela não contém um produto.
+                    if not celula_item or item_norm in { _normalizar(sigla_encontrada), "TOTAL", "TOTAL MENSAL" }:
+                        continue
 
                 # Ignora linhas vazias, totais ou valores monetários soltos na coluna de item
                 if (
@@ -469,7 +542,7 @@ def _carregar_siafim_2026() -> tuple[list[dict], dict]:
                     chave_prod = _normalizar(nome_padrao)
 
                     # Identifica a cooperativa correta pelo nome do produto ou pelo cabeçalho ativo
-                    coop_destino = produto_para_coop.get(chave_prod) or coop_atual
+                    coop_destino = coop_atual or produto_para_coop.get(chave_prod)
                     if not coop_destino:
                         continue
 
@@ -537,7 +610,7 @@ def _carregar_siafim_2026() -> tuple[list[dict], dict]:
                     info["avisos"].append(f"Linha {idx + 1} ('{celula_item}') foi ignorada: {erro_linha}")
                     continue
 
-        ordem_coops = ["ASSOCENE", "COODAPISJG", "COOPANORTE", "COPAF"]
+        ordem_coops = ["ASSOCENE", "COODAPISJG", "COOPANORTE", "COPAF", "COODAPIS", "CSF"]
         resultado = []
         for coop_sigla in ordem_coops:
             if coop_sigla in grupos and grupos[coop_sigla]["produtos"]:
@@ -629,7 +702,7 @@ def _html_tabela_siafim_2026(dados_cooperativas: list[dict], filtro_inicial: str
             <div class="flex flex-wrap items-center gap-2">
                 <div class="flex items-center bg-slate-50 border border-slate-200 rounded-xl p-1 overflow-x-auto max-w-full" id="coopFilterGroup">
                     <button type="button" data-coop="TODAS" class="coop-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition-all bg-slate-900 text-white shadow-xs cursor-pointer">
-                        Todas (4)
+                        Todas (6)
                     </button>
                     <button type="button" data-coop="ASSOCENE" class="coop-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition-all cursor-pointer">
                         ASSOCENE
@@ -642,6 +715,12 @@ def _html_tabela_siafim_2026(dados_cooperativas: list[dict], filtro_inicial: str
                     </button>
                     <button type="button" data-coop="COPAF" class="coop-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition-all cursor-pointer">
                         COPAF
+                    </button>
+                    <button type="button" data-coop="COODAPIS" class="coop-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition-all cursor-pointer">
+                        COODAPIS
+                    </button>
+                    <button type="button" data-coop="CSF" class="coop-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition-all cursor-pointer">
+                        CSF
                     </button>
                 </div>
             </div>
@@ -1122,8 +1201,8 @@ def render() -> None:
         if not base_mensal.empty else {}
     )
     st.caption(
-        "Conferência SIAFIM 2026 (4 cooperativas): "
-        + " • ".join(f"{coop}: {_moeda(totais_conferencia.get(coop, 0.0))}" for coop in ["ASSOCENE", "COODAPISJG", "COOPANORTE", "COPAF"])
+        "Conferência SIAFIM 2026 (6 cooperativas): "
+        + " • ".join(f"{coop}: {_moeda(totais_conferencia.get(coop, 0.0))}" for coop in ["ASSOCENE", "COODAPISJG", "COOPANORTE", "COPAF", "COODAPIS", "CSF"])
         + f" • Total Base: {_moeda(sum(totais_conferencia.values()))}"
     )
 
@@ -1197,6 +1276,8 @@ def render() -> None:
                 "COODAPISJG — Cooperativa de Jaboatão dos Guararapes",
                 "COOPANORTE — Cooperativa dos Pequenos Agricultores Familiares da Mata Norte",
                 "COPAF — Cooperativa da Agricultura Familiar de Pernambuco",
+                "COODAPIS — Cooperativa da Agricultura Familiar Indígena e Assentados do Nordeste Brasileiro",
+                "CSF — Associação Cooperativa Sem Fronteiras",
             ]
             linhas_resumo = []
             for cooperativa in ordem_cooperativas:
