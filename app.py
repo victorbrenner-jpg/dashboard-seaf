@@ -1494,7 +1494,7 @@ def gerar_relatorio_pd_excel(df_filtrado):
     return arquivo_saida.getvalue()
 
 def gerar_resumo_gerencial_ob_excel(df_ob, meses_ordem):
-    """Gera o relatório executivo de OB no modelo Painel + Resumo Diário.
+    """Gera o relatório executivo de OB com resumo consolidado e aba por credor.
 
     O dataframe recebido deve ser o MESMO ``df_filtrado`` usado nos cards e
     tabelas da tela de OB. Assim o Excel respeita exatamente os filtros que já
@@ -1687,19 +1687,28 @@ def gerar_resumo_gerencial_ob_excel(df_ob, meses_ordem):
     valor_rpnp = float(base.loc[mascara_rpnp, "Valor_Limpo"].sum())
 
     # ------------------------------------------------------------------
-    # 5) Resumo diário - segunda aba do arquivo.
+    # 5) Resumo por credor - segunda aba do arquivo.
     # ------------------------------------------------------------------
-    base_diaria = base.dropna(subset=["__Data_Resumo_OB"]).copy()
-    resumo_diario = (
-        base_diaria.groupby("__Data_Resumo_OB", as_index=False)
+    coluna_credor = next(
+        (coluna for coluna in ["Credor_Nome_Tratado", "Nome do Credor", "Credor"]
+         if coluna in base.columns),
+        None,
+    )
+    if coluna_credor is None:
+        raise ValueError("A base de pagamentos não possui uma coluna de credor.")
+    base["__Credor_Resumo_OB"] = (
+        base[coluna_credor].fillna("NÃO IDENTIFICADO").astype(str).str.strip()
+    )
+    base.loc[base["__Credor_Resumo_OB"] == "", "__Credor_Resumo_OB"] = "NÃO IDENTIFICADO"
+    resumo_credor = (
+        base.groupby("__Credor_Resumo_OB", as_index=False)
         .agg(**{
             "Qtd. Docs": ("Valor_Limpo", "count"),
             "Total Pago": ("Valor_Limpo", "sum"),
         })
-        .sort_values("__Data_Resumo_OB")
     )
-    tipos_diarios = base_diaria.pivot_table(
-        index="__Data_Resumo_OB",
+    tipos_credor = base.pivot_table(
+        index="__Credor_Resumo_OB",
         columns="Despesa_Tratada",
         values="Valor_Limpo",
         aggfunc="sum",
@@ -1707,10 +1716,16 @@ def gerar_resumo_gerencial_ob_excel(df_ob, meses_ordem):
         observed=False,
     )
     for coluna in ["CORRENTE", "RP", "DEA"]:
-        if coluna not in tipos_diarios.columns:
-            tipos_diarios[coluna] = 0.0
-    tipos_diarios = tipos_diarios[["CORRENTE", "RP", "DEA"]].reset_index()
-    resumo_diario = resumo_diario.merge(tipos_diarios, on="__Data_Resumo_OB", how="left")
+        if coluna not in tipos_credor.columns:
+            tipos_credor[coluna] = 0.0
+    resumo_credor = (
+        resumo_credor.merge(
+            tipos_credor[["CORRENTE", "RP", "DEA"]].reset_index(),
+            on="__Credor_Resumo_OB",
+            how="left",
+        )
+        .sort_values("Total Pago", ascending=False)
+    )
 
     # ------------------------------------------------------------------
     # 6) Montagem visual do XLSX no mesmo padrão do modelo enviado.
@@ -1736,6 +1751,14 @@ def gerar_resumo_gerencial_ob_excel(df_ob, meses_ordem):
     modelo = load_workbook(caminho_modelo)
     painel_modelo = modelo["Painel"]
     diario_modelo = modelo["Resumo Diário"]
+    diario_modelo.title = "Credores"
+    diario_modelo["A1"] = "Resumo Gerencial por Credor"
+    diario_modelo["A2"] = "Credores incluídos conforme os filtros aplicados no painel"
+    for coluna, titulo in enumerate(
+        ["Credor", "Qtd. Docs", "Total Pago", "Corrente", "Restos a Pagar (RP)", "Exercícios Anteriores (DEA)"],
+        start=1,
+    ):
+        diario_modelo.cell(3, coluna).value = titulo
 
     def limpar_intervalo(aba, primeira_linha, ultima_linha, primeira_coluna, ultima_coluna):
         for linha_planilha in aba.iter_rows(
@@ -1805,23 +1828,25 @@ def gerar_resumo_gerencial_ob_excel(df_ob, meses_ordem):
     painel_modelo.cell(linha_status + 3, 2).number_format = 'R$ #,##0.00'
     painel_modelo.cell(linha_status + 3, 2).alignment = Alignment(horizontal="right", vertical="center")
 
-    # Resumo diário, conservando cabeçalho e estilos da planilha oficial.
-    limpar_intervalo(diario_modelo, 4, max(diario_modelo.max_row, len(resumo_diario) + 4), 1, 6)
-    for indice, (_, registro) in enumerate(resumo_diario.iterrows(), start=4):
+    # Lista consolidada de credores, mantendo o estilo do modelo oficial.
+    limpar_intervalo(diario_modelo, 4, max(diario_modelo.max_row, len(resumo_credor) + 4), 1, 6)
+    for indice, (_, registro) in enumerate(resumo_credor.iterrows(), start=4):
         copiar_estilo_linha(diario_modelo, 4, indice, 6)
-        diario_modelo.cell(indice, 1).value = registro["__Data_Resumo_OB"].to_pydatetime()
+        diario_modelo.cell(indice, 1).value = str(registro["__Credor_Resumo_OB"])
         diario_modelo.cell(indice, 2).value = int(registro["Qtd. Docs"])
         diario_modelo.cell(indice, 3).value = float(registro["Total Pago"])
         diario_modelo.cell(indice, 4).value = float(registro.get("CORRENTE", 0.0))
         diario_modelo.cell(indice, 5).value = float(registro.get("RP", 0.0))
         diario_modelo.cell(indice, 6).value = float(registro.get("DEA", 0.0))
-    # O modelo reserva a linha 104 para o total. Só a deslocamos quando a
-    # quantidade de dias realmente ultrapassa essa capacidade.
-    linha_total_diario = max(104, len(resumo_diario) + 4)
-    copiar_estilo_linha(diario_modelo, 104, linha_total_diario, 6)
-    for coluna, valor in enumerate(["TOTAL GERAL", total_docs, total_pago, total_corrente, total_rp_diario, total_dea], start=1):
-        diario_modelo.cell(linha_total_diario, coluna).value = valor
-    diario_modelo.auto_filter.ref = f"A3:F{max(3, linha_total_diario - 1)}"
+    # O modelo reserva a linha 104 para o total; deslocamos se houver mais credores.
+    linha_total_credores = max(104, len(resumo_credor) + 4)
+    copiar_estilo_linha(diario_modelo, 104, linha_total_credores, 6)
+    for coluna, valor in enumerate(
+        ["TOTAL GERAL", total_docs, total_pago, total_corrente, total_rp_diario, total_dea],
+        start=1,
+    ):
+        diario_modelo.cell(linha_total_credores, coluna).value = valor
+    diario_modelo.auto_filter.ref = f"A3:F{max(3, linha_total_credores - 1)}"
 
     arquivo = io.BytesIO()
     modelo.save(arquivo)
