@@ -3286,6 +3286,8 @@ elif st.session_state["tela_atual"] == "Pagamentos (OB)":
                 .fillna("NÃO INFORMADO")
                 .astype(str)
                 .str.strip()
+                .str.rstrip(".")
+                .str.strip()
             )
         else:
             df["Marcador_Fonte_Tratado"] = "NÃO INFORMADO"
