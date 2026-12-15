@@ -1760,11 +1760,11 @@ def gerar_resumo_gerencial_ob_excel(df_ob, meses_ordem):
     diario_modelo.merge_cells("A2:G2")
     diario_modelo["A2"] = "Credores e datas incluídos conforme os filtros aplicados no painel"
     for coluna, titulo in enumerate(
-        ["Credor", "Qtd. Docs", "Total Pago", "Corrente", "Restos a Pagar (RP)", "Exercícios Anteriores (DEA)", "Data de Pagamento"],
+        ["Credor", "Qtd. Docs", "Total Pago", "Corrente", "Restos a Pagar (RP)", "Exercícios Anteriores (DEA)", "Data de Pagamento (Emissão da OB)"],
         start=1,
     ):
         diario_modelo.cell(3, coluna).value = titulo
-    diario_modelo.column_dimensions["G"].width = 19
+    diario_modelo.column_dimensions["G"].width = 28
 
     def limpar_intervalo(aba, primeira_linha, ultima_linha, primeira_coluna, ultima_coluna):
         for linha_planilha in aba.iter_rows(
