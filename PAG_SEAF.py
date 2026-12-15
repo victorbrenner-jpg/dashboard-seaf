@@ -3442,7 +3442,7 @@ elif st.session_state["tela_atual"] == "Liquidação (NL)":
         col_marc_fonte2 = localizar_col_marcador_fonte(df2)
 
         df1["Marcador_Fonte_Base1"] = (
-            df1[col_marc_fonte1].fillna("").astype(str).str.strip()
+            df1[col_marc_fonte1].fillna("").astype(str).str.strip().str.rstrip(".").str.strip()
             if col_marc_fonte1
             else ""
         )
@@ -3531,7 +3531,7 @@ elif st.session_state["tela_atual"] == "Liquidação (NL)":
         )
 
         df2["Marcador_Fonte_Base2"] = (
-            df2[col_marc_fonte2].fillna("").astype(str).str.strip()
+            df2[col_marc_fonte2].fillna("").astype(str).str.strip().str.rstrip(".").str.strip()
             if col_marc_fonte2
             else ""
         )
