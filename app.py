@@ -1787,7 +1787,9 @@ def gerar_resumo_gerencial_ob_excel(df_ob, meses_ordem):
         celula.number_format = 'R$ #,##0.00'
         celula.alignment = Alignment(horizontal="right", vertical="center")
 
-    linha_status = linha_total_marcador + 2
+    # A linha 26 do modelo oficial está mesclada (A26:D26). Mantém o resumo
+    # de status abaixo dela quando a tabela dinâmica de marcadores chegar até ali.
+    linha_status = max(linha_total_marcador + 2, 27)
     painel_modelo.cell(linha_status, 1).value = "Status"
     painel_modelo.cell(linha_status, 2).value = "Valor"
     painel_modelo.cell(linha_status + 1, 1).value = "Restos a Pagar(RP)"
