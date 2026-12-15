@@ -1750,6 +1750,7 @@ def gerar_resumo_gerencial_ob_excel(df_ob, meses_ordem):
 
     modelo = load_workbook(caminho_modelo)
     painel_modelo = modelo["Painel"]
+    painel_modelo.title = "Consolidado"
     diario_modelo = modelo["Resumo Diário"]
     diario_modelo.title = "Credores"
     diario_modelo["A1"] = "Resumo Gerencial por Credor"
