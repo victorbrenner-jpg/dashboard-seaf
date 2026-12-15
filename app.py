@@ -1868,6 +1868,8 @@ def gerar_resumo_gerencial_ob_excel(df_ob, meses_ordem):
     diario_modelo.freeze_panes = "A4"
     diario_modelo.print_area = f"A1:G{linha_total_credores}"
 
+    # O arquivo final deve conter somente o detalhamento por credor.
+    modelo.remove(painel_modelo)
     arquivo = io.BytesIO()
     modelo.save(arquivo)
     arquivo.seek(0)
