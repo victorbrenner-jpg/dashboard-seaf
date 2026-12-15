@@ -1732,11 +1732,11 @@ def gerar_resumo_gerencial_ob_excel(df_ob, meses_ordem):
     # ------------------------------------------------------------------
     total_mensal = resumo_mes[["CORRENTE", "RP", "DEA"]].sum() if not resumo_mes.empty else pd.Series({"CORRENTE": 0.0, "RP": 0.0, "DEA": 0.0})
     total_marcador = resumo_marcador[["CORRENTE", "RP", "DEA"]].sum() if not resumo_marcador.empty else pd.Series({"CORRENTE": 0.0, "RP": 0.0, "DEA": 0.0})
-    total_docs = int(resumo_diario["Qtd. Docs"].sum()) if not resumo_diario.empty else 0
-    total_pago = float(resumo_diario["Total Pago"].sum()) if not resumo_diario.empty else 0.0
-    total_corrente = float(resumo_diario["CORRENTE"].sum()) if not resumo_diario.empty else 0.0
-    total_rp_diario = float(resumo_diario["RP"].sum()) if not resumo_diario.empty else 0.0
-    total_dea = float(resumo_diario["DEA"].sum()) if not resumo_diario.empty else 0.0
+    total_docs = int(resumo_credor["Qtd. Docs"].sum()) if not resumo_credor.empty else 0
+    total_pago = float(resumo_credor["Total Pago"].sum()) if not resumo_credor.empty else 0.0
+    total_corrente = float(resumo_credor["CORRENTE"].sum()) if not resumo_credor.empty else 0.0
+    total_rp_diario = float(resumo_credor["RP"].sum()) if not resumo_credor.empty else 0.0
+    total_dea = float(resumo_credor["DEA"].sum()) if not resumo_credor.empty else 0.0
 
     # Preenche o modelo oficial, em vez de criar um arquivo com layout paralelo.
     # Isso mantém as abas, estilos, filtros e estrutura já utilizados pela chefia.
