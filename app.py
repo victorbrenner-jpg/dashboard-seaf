@@ -1789,7 +1789,8 @@ def gerar_resumo_gerencial_ob_excel(df_ob, meses_ordem):
         painel_modelo.cell(linha_total_mes, coluna).value = float(total_mensal.get(chave, 0.0))
     painel_modelo.cell(linha_total_mes, 1).value = "Total Geral"
 
-    linha_marcador = max(16, linha_total_mes + 3)
+    # Posiciona o resumo de marcadores logo após os meses exibidos.
+    linha_marcador = linha_total_mes + 3
     painel_modelo.cell(linha_marcador, 1).value = "Marcador"
     for coluna, titulo in enumerate(["Corrente", "Restos a Pagar (RP)", "DEA"], start=2):
         painel_modelo.cell(linha_marcador, coluna).value = titulo
@@ -1811,9 +1812,11 @@ def gerar_resumo_gerencial_ob_excel(df_ob, meses_ordem):
         celula.number_format = 'R$ #,##0.00'
         celula.alignment = Alignment(horizontal="right", vertical="center")
 
-    # A linha 26 do modelo oficial está mesclada (A26:D26). Mantém o resumo
-    # de status abaixo dela quando a tabela dinâmica de marcadores chegar até ali.
-    linha_status = max(linha_total_marcador + 2, 27)
+    # A linha 26 do modelo oficial está mesclada (A26:D26). Se o bloco de
+    # status cruzar essa linha, desloca-o para baixo da mesclagem.
+    linha_status = linha_total_marcador + 2
+    if linha_status <= 26 <= linha_status + 3:
+        linha_status = 27
     painel_modelo.cell(linha_status, 1).value = "Status"
     painel_modelo.cell(linha_status, 2).value = "Valor"
     painel_modelo.cell(linha_status + 1, 1).value = "Restos a Pagar(RP)"
