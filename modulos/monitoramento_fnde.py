@@ -245,7 +245,10 @@ def _normalizar(valor: object) -> str:
 
 
 def _moeda(valor: float) -> str:
-    return f"R$ {float(valor):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    numero = float(valor)
+    texto = f"R$ {abs(numero):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    # Negativo no formato contábil brasileiro: -R$ 1.234,56
+    return f"-{texto}" if round(numero, 2) < 0 else texto
 
 
 def _valor_numero(valor: object) -> float:
@@ -928,8 +931,11 @@ def _html_tabela_siafim_2026(dados_cooperativas: list[dict], filtro_inicial: str
 
         function ajustarAlturaIframe() {{
             if (window.frameElement) {{
-                const altura = document.documentElement.scrollHeight;
-                window.frameElement.style.height = (altura + 12) + "px";
+                // Mede o conteúdo real (e não o documento, que nunca fica menor que a altura atual do iframe,
+                // deixando um espaço em branco abaixo da tabela quando há menos linhas).
+                const conteudo = document.body.firstElementChild;
+                const altura = Math.ceil(conteudo.getBoundingClientRect().height);
+                window.frameElement.style.height = (altura + 8) + "px";
             }}
         }}
 
@@ -1094,7 +1100,7 @@ def render() -> None:
         .fnde-subtitulo{color:#637387;font-size:1.02rem;line-height:1.65}.fnde-divisor{border:0;border-top:1px solid #d9dfe6;margin:6px 0 18px}
         .fnde-card{background:#fff;border:1px solid #d7e3ee;border-radius:8px;padding:13px 16px;min-height:96px;box-shadow:0 1px 2px #00000008}
         .fnde-card-title{font-size:.78rem;font-weight:800;color:#174d7c;text-transform:uppercase}.fnde-card-value{font-size:1.38rem;font-weight:800;color:#063b70;margin-top:6px}.fnde-card-detail{font-size:.76rem;color:#63788d;margin-top:5px}
-        .fnde-card.verde .fnde-card-value{color:#16865b}.fnde-card.laranja .fnde-card-value{color:#c97800}
+        .fnde-card.verde .fnde-card-value{color:#16865b}.fnde-card.laranja .fnde-card-value{color:#c97800}.fnde-card.vermelho{border-color:#f3b4b4;background:#fff8f8}.fnde-card.vermelho .fnde-card-value{color:#c0262d}.fnde-card.vermelho .fnde-card-detail{color:#b42318;font-weight:700}
         .fnde-box-title{background:linear-gradient(90deg,#075b88,#08749a);color:#fff;font-weight:700;padding:8px 11px;border-radius:7px 7px 0 0;margin-top:22px}
         .fnde-tabela{border:1px solid #d7e3ee;border-top:0;border-radius:0 0 7px 7px;overflow:auto;background:#fff;margin-bottom:6px}.fnde-tabela table{width:max-content;min-width:100%;border-collapse:collapse;font-size:.76rem;color:#163b5b}
         .fnde-tabela th{background:#edf4f8;padding:10px 12px;text-align:left;font-size:.67rem;white-space:nowrap;border-right:1px solid #dce7ef}.fnde-tabela td{padding:11px 12px;border-top:1px solid #e1eaf1;border-right:1px solid #edf2f6;white-space:nowrap}.fnde-tabela td:not(:first-child),.fnde-tabela th:not(:first-child){text-align:center}.fnde-tabela td:not(:first-child){font-weight:700;color:#063b70}.fnde-tabela .fnde-credor{font-weight:750;white-space:normal;min-width:290px}.fnde-tabela .fnde-valor{font-weight:800;color:#16865b}.fnde-tabela .fnde-total{font-weight:800;background:#f4f9fc;color:#073b61}
@@ -1181,7 +1187,7 @@ def render() -> None:
         filtrado = filtrado[filtrado["Cooperativa"].isin(filtros["credores"])]
 
     executado = float(filtrado["Valor executado"].sum()) if not filtrado.empty else 0.0
-    saldo = max(META_COOPERATIVAS - executado, 0.0)
+    saldo = META_COOPERATIVAS - executado  # negativo = teto de gastos ultrapassado
     percentual_executado = (executado / META_COOPERATIVAS * 100) if META_COOPERATIVAS else 0.0
 
     # Cards superiores: Total recebido e Meta são fixos; Executado e Saldo vêm da nova base SIAFIM 2026
@@ -1191,20 +1197,31 @@ def render() -> None:
     with c2:
         _card("Meta cooperativas", META_COOPERATIVAS, "45% do total recebido", "azul")
     with c3:
-        _card("Executado", executado, f"{percentual_executado:.1f}% da meta anual (SIAFIM)", "verde")
+        _card(
+            "Executado",
+            executado,
+            f"{percentual_executado:.1f}% da meta anual (SIAFIM)" + (" — acima do teto" if saldo < 0 else ""),
+            "vermelho" if saldo < 0 else "verde",
+        )
     with c4:
-        _card("Saldo a executar", saldo, "Diferença entre a meta e o executado", "laranja")
+        if saldo < 0:
+            _card("Saldo a executar", saldo, f"⚠ Teto de gastos ultrapassado em {_moeda(abs(saldo))}", "vermelho")
+        else:
+            _card("Saldo a executar", saldo, "Diferença entre a meta e o executado", "laranja")
 
     # Conferência calculada da mesma base que alimenta cards e gráfico.
     totais_conferencia = (
         base_mensal.groupby("Sigla")["Valor executado"].sum().to_dict()
         if not base_mensal.empty else {}
     )
-    st.caption(
-        "Conferência SIAFIM 2026 (6 cooperativas): "
-        + " • ".join(f"{coop}: {_moeda(totais_conferencia.get(coop, 0.0))}" for coop in ["ASSOCENE", "COODAPISJG", "COOPANORTE", "COPAF", "COODAPIS", "CSF"])
+    siglas_conferencia = ["ASSOCENE", "COODAPISJG", "COOPANORTE", "COPAF", "COODAPIS", "CSF"]
+    texto_conferencia = (
+        f"Conferência SIAFIM 2026 ({len(siglas_conferencia)} cooperativas): "
+        + " • ".join(f"{coop}: {_moeda(totais_conferencia.get(coop, 0.0))}" for coop in siglas_conferencia)
         + f" • Total Base: {_moeda(sum(totais_conferencia.values()))}"
     )
+    # O "$" de "R$" em st.caption é lido como fórmula (LaTeX) quando há dois na mesma linha; escapa para não quebrar o texto.
+    st.caption(texto_conferencia.replace("$", "\\$"))
 
     mensal = filtrado.groupby("Mês")["Valor executado"].sum() if not filtrado.empty else pd.Series(dtype=float)
     grafico = pd.DataFrame({"Mês": MESES, "Executado no mês": [float(mensal.get(mes, 0.0)) for mes in MESES]})
@@ -1315,4 +1332,6 @@ def render() -> None:
                 filtro_inicial_siafim = sigla_sel
 
         html_siafim = _html_tabela_siafim_2026(dados_siafim, filtro_inicial=filtro_inicial_siafim)
-        components.html(html_siafim, height=1120, scrolling=True)
+        linhas_tabela = len(dados_siafim) + sum(len(g.get("produtos", [])) for g in dados_siafim)
+        altura_siafim = max(520, 330 + 50 * linhas_tabela)
+        components.html(html_siafim, height=altura_siafim, scrolling=True)
