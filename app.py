@@ -5238,6 +5238,111 @@ elif st.session_state["tela_atual"] == "Liquidação (NL)":
         arquivo.seek(0)
         return arquivo.getvalue()
 
+    # -----------------------------------------------------------------
+    # Tabelas-resumo clicaveis (Marcador de Fonte, Fonte e Objeto).
+    # Visual IDENTICO ao original: o HTML da tabela nao muda; a linha so ganha clique.
+    # Clicar filtra a tela inteira; clicar de novo desmarca.
+    # -----------------------------------------------------------------
+    COLUNAS_CLIQUE_NL = {
+        "marcador": ("Marcador_Fonte_Relacao", "Marcador de Fonte"),
+        "fonte": ("Fonte_Relacao", "Fonte"),
+        "objeto": ("Objeto_Relacao", "Objeto"),
+    }
+
+    def _alternar_clique_nl(chave, valor):
+        estado = f"clique_nl_{chave}"
+        st.session_state[estado] = None if st.session_state.get(estado) == valor else valor
+
+    def _limpar_cliques_nl():
+        for _chave in COLUNAS_CLIQUE_NL:
+            st.session_state[f"clique_nl_{_chave}"] = None
+
+    # Script que repassa o clique da linha para um botao oculto do Streamlit (registrado uma unica vez).
+    JS_CLIQUE_NL = (
+        "<script>(function(){var win=%WIN%;var doc=win.document;"
+        "if(win.__cliqueResumoNL)return;win.__cliqueResumoNL=true;"
+        "doc.addEventListener('click',function(e){"
+        "var tr=e.target&&e.target.closest?e.target.closest('tr.linha-clicavel'):null;"
+        "if(!tr)return;"
+        "var b=doc.querySelector('.st-key-clique_btn_'+tr.getAttribute('data-chave')+'_'+tr.getAttribute('data-i')+' button');"
+        "if(b)b.click();},true);})();</script>"
+    )
+
+    def renderizar_tabela_resumida_clicavel(df_filtrado, coluna_grupo, titulo_coluna, chave):
+        df_agrupado = (
+            df_filtrado.groupby(coluna_grupo)["Valor_Total_Limpo"]
+            .sum()
+            .reset_index()
+            .sort_values(by="Valor_Total_Limpo", ascending=False)
+        )
+        total_geral = df_agrupado["Valor_Total_Limpo"].sum()
+        selecionado = st.session_state.get(f"clique_nl_{chave}")
+
+        itens = []
+        linhas_html = ""
+        for i, (_, row) in enumerate(df_agrupado.iterrows()):
+            item = row[coluna_grupo]
+            valor = row["Valor_Total_Limpo"]
+            itens.append(item)
+            classe_linha = "linha-clicavel" + (
+                " linha-selecionada" if selecionado is not None and item == selecionado else ""
+            )
+            linhas_html += f"""
+<tr class='{classe_linha}' data-chave='{chave}' data-i='{i}'>
+<td style='text-align: left; font-weight: 500;'>{item}</td>
+<td style='text-align: right; font-weight: 600; color: #002b49; white-space: nowrap;'>{formatar_brl(valor)}</td>
+</tr>"""
+
+        classe_tabela = (
+            "tabela-simples tabela-fontes"
+            if titulo_coluna == "FONTE"
+            else "tabela-simples"
+        )
+        html = f"""<div class='tabela-simples-container'>
+<table class='{classe_tabela}'>
+<thead>
+<tr>
+<th style='text-align: left;'>{titulo_coluna}</th>
+<th style='text-align: right;'>VALOR TOTAL</th>
+</tr>
+</thead>
+<tbody>
+{linhas_html}
+<tr class='total-row'>
+<td style='text-align: left;'>TOTAL GERAL</td>
+<td style='text-align: right; color: #028090; white-space: nowrap;'>{formatar_brl(total_geral)}</td>
+</tr>
+</tbody>
+</table>
+</div>"""
+
+        # Tabela exatamente como antes (mesmo HTML e mesmo CSS).
+        st.markdown(html, unsafe_allow_html=True)
+
+        # Elementos auxiliares ocultos (display:none): nao ocupam espaco nem mudam o layout.
+        with st.container(key=f"cliques_ocultos_{chave}"):
+            st.markdown(
+                """<style>
+tr.linha-clicavel{cursor:pointer}
+tr.linha-clicavel:hover td{background:#eaf4f8}
+tr.linha-selecionada td{background:#d6eef3!important}
+[class*="st-key-cliques_ocultos_"]{display:none!important}
+</style>""",
+                unsafe_allow_html=True,
+            )
+            for i, item in enumerate(itens):
+                st.button(
+                    f"selecionar {chave} {i}",
+                    key=f"clique_btn_{chave}_{i}",
+                    on_click=_alternar_clique_nl,
+                    args=(chave, item),
+                )
+            try:
+                st.html(JS_CLIQUE_NL.replace("%WIN%", "window"), unsafe_allow_javascript=True)
+            except TypeError:  # Streamlit mais antigo, sem unsafe_allow_javascript
+                import streamlit.components.v1 as _componentes_nl
+                _componentes_nl.html(JS_CLIQUE_NL.replace("%WIN%", "window.parent"), height=0)
+
     def renderizar_tabela_resumida(df_filtrado, coluna_grupo, titulo_coluna):
         df_agrupado = (
             df_filtrado.groupby(coluna_grupo)["Valor_Total_Limpo"]
@@ -5644,6 +5749,19 @@ elif st.session_state["tela_atual"] == "Liquidação (NL)":
         if busca_nl:
             df_filtrado = buscar_por_numero(df_base, "NL_Numero", busca_nl)
 
+        # Filtros por clique nas tabelas-resumo (Marcador de Fonte, Fonte e Objeto).
+        # Se o item clicado deixou de existir por causa dos filtros da barra lateral, a selecao e descartada.
+        if not busca_nl:
+            for _chave_clique, (_coluna_clique, _) in COLUNAS_CLIQUE_NL.items():
+                _estado_clique = f"clique_nl_{_chave_clique}"
+                _valor_clique = st.session_state.get(_estado_clique)
+                if not _valor_clique or _coluna_clique not in df_filtrado.columns:
+                    continue
+                if _valor_clique not in set(df_filtrado[_coluna_clique].astype(str)):
+                    st.session_state[_estado_clique] = None
+                    continue
+                df_filtrado = df_filtrado[df_filtrado[_coluna_clique].astype(str) == _valor_clique]
+
         @st.dialog("Gerar Relatório de Liquidações")
         def janela_relatorio_nl():
             st.caption(
@@ -5860,18 +5978,29 @@ elif st.session_state["tela_atual"] == "Liquidação (NL)":
                 )
 
         with col_resumos:
-            # Resumo financeiro por Marcador de Fonte, acima da Fonte.
-            renderizar_tabela_resumida(
-                df_filtrado,
-                "Marcador_Fonte_Relacao",
-                "MARCADOR DE FONTE",
+            # Aviso dos filtros ativos por clique + botao para limpar.
+            _ativos_clique = [
+                f"{_nome}: {st.session_state.get(f'clique_nl_{_chave}')}"
+                for _chave, (_, _nome) in COLUNAS_CLIQUE_NL.items()
+                if st.session_state.get(f"clique_nl_{_chave}")
+            ]
+            if _ativos_clique:
+                st.info("🔎 Filtrando por clique — " + " • ".join(_ativos_clique))
+                st.button(
+                    "✕ Limpar seleção das tabelas",
+                    key="btn_limpar_cliques_nl",
+                    on_click=_limpar_cliques_nl,
+                    use_container_width=True,
+                )
+
+            # Resumo financeiro por Marcador de Fonte, acima da Fonte (clique filtra a tela).
+            renderizar_tabela_resumida_clicavel(
+                df_filtrado, "Marcador_Fonte_Relacao", "MARCADOR DE FONTE", "marcador"
             )
             st.markdown("<div style='height: 8px;'></div>", unsafe_allow_html=True)
-
-            # Mantém os resumos já existentes.
-            renderizar_tabela_resumida(df_filtrado, "Fonte_Relacao", "FONTE")
+            renderizar_tabela_resumida_clicavel(df_filtrado, "Fonte_Relacao", "FONTE", "fonte")
             st.markdown("<div style='height: 8px;'></div>", unsafe_allow_html=True)
-            renderizar_tabela_resumida(df_filtrado, "Objeto_Relacao", "OBJETO")
+            renderizar_tabela_resumida_clicavel(df_filtrado, "Objeto_Relacao", "OBJETO", "objeto")
     else:
         st.warning("Aguardando carregamento e relacionamento das planilhas...")
 
