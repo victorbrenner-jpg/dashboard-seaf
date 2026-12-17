@@ -5,3 +5,4 @@ plotly
 xlsxwriter
 openpyxl>=3.1.5
 pdfplumber
+reportlab
