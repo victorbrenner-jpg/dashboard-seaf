@@ -186,6 +186,11 @@ if "mem_pd_credor" not in st.session_state:
     st.session_state["mem_pd_credor"] = []
 if "mem_pd_status" not in st.session_state:
     st.session_state["mem_pd_status"] = []
+# Seleção por clique nas tabelas-resumo da tela PD (UG pagadora e Fonte).
+if "clique_pd_ug" not in st.session_state:
+    st.session_state["clique_pd_ug"] = None
+if "clique_pd_fonte" not in st.session_state:
+    st.session_state["clique_pd_fonte"] = None
 
 # --- MEMÓRIA DA TELA 3 (Priorização semanal) ---
 # Os widgets desta tela não são renderizados quando o usuário navega para NL
@@ -1223,6 +1228,94 @@ def renderizar_tabela_resumo_pd(df, coluna_descricao, titulo_descricao):
         "</tr></tbody></table></div>"
     )
     st.markdown(tabela_html, unsafe_allow_html=True)
+
+
+# -----------------------------------------------------------------
+# Tabelas-resumo clicáveis da tela PD (UG pagadora e Fonte).
+# Mesma lógica da tela de NL: clicar filtra a tela inteira; clicar de novo desmarca.
+# Classe CSS e chaves próprias (-pd) para não colidir com o script da NL.
+# -----------------------------------------------------------------
+COLUNAS_CLIQUE_PD = {
+    "ug": ("UG Pagadora", "UG pagadora"),
+    "fonte": ("Fonte", "Fonte"),
+}
+
+
+def _alternar_clique_pd(chave, valor):
+    estado = f"clique_pd_{chave}"
+    st.session_state[estado] = None if st.session_state.get(estado) == valor else valor
+
+
+def _limpar_cliques_pd():
+    for _chave in COLUNAS_CLIQUE_PD:
+        st.session_state[f"clique_pd_{_chave}"] = None
+
+
+# Repassa o clique da linha para um botão oculto do Streamlit (registrado uma única vez).
+JS_CLIQUE_PD = (
+    "<script>(function(){var win=%WIN%;var doc=win.document;"
+    "if(win.__cliqueResumoPD)return;win.__cliqueResumoPD=true;"
+    "doc.addEventListener('click',function(e){"
+    "var tr=e.target&&e.target.closest?e.target.closest('tr.linha-clicavel-pd'):null;"
+    "if(!tr)return;"
+    "var b=doc.querySelector('.st-key-clique_btn_pd_'+tr.getAttribute('data-chave')+'_'+tr.getAttribute('data-i')+' button');"
+    "if(b)b.click();},true);})();</script>"
+)
+
+
+def renderizar_tabela_resumo_pd_clicavel(df, coluna_descricao, titulo_descricao, chave):
+    """Mesmo visual de renderizar_tabela_resumo_pd, com clique na linha para filtrar a tela."""
+    selecionado = st.session_state.get(f"clique_pd_{chave}")
+    itens = []
+    linhas = []
+    for i, (_, registro) in enumerate(df.iterrows()):
+        item = str(registro[coluna_descricao])
+        itens.append(item)
+        classe_linha = "linha-clicavel-pd" + (
+            " linha-selecionada-pd" if selecionado is not None and item == selecionado else ""
+        )
+        valor = formatar_brl(registro["Valor total"])
+        linhas.append(
+            f"<tr class='{classe_linha}' data-chave='{chave}' data-i='{i}'>"
+            f"<td>{html.escape(item)}</td>"
+            f"<td style='text-align:right; font-weight:600; color:#002b49; white-space:nowrap;'>{valor}</td></tr>"
+        )
+    total = float(df["Valor total"].sum()) if not df.empty else 0.0
+    tabela_html = (
+        "<div class='tabela-simples-container'><table class='tabela-simples tabela-fontes'>"
+        "<thead><tr>"
+        f"<th style='text-align:left;'>{html.escape(titulo_descricao)}</th>"
+        "<th style='text-align:right;'>VALOR TOTAL</th>"
+        "</tr></thead><tbody>"
+        + "".join(linhas)
+        + "<tr class='total-row'><td>TOTAL GERAL</td>"
+        f"<td style='text-align:right; color:#028090; white-space:nowrap;'>{formatar_brl(total)}</td>"
+        "</tr></tbody></table></div>"
+    )
+    st.markdown(tabela_html, unsafe_allow_html=True)
+
+    # Elementos auxiliares ocultos (display:none): não ocupam espaço nem mudam o layout.
+    with st.container(key=f"cliques_ocultos_pd_{chave}"):
+        st.markdown(
+            """<style>
+tr.linha-clicavel-pd{cursor:pointer}
+tr.linha-clicavel-pd:hover td{background:#eaf4f8}
+tr.linha-selecionada-pd td{background:#d6eef3!important}
+[class*="st-key-cliques_ocultos_pd_"]{display:none!important}
+</style>""",
+            unsafe_allow_html=True,
+        )
+        for i, item in enumerate(itens):
+            st.button(
+                f"selecionar pd {chave} {i}",
+                key=f"clique_btn_pd_{chave}_{i}",
+                on_click=_alternar_clique_pd,
+                args=(chave, item),
+            )
+        try:
+            st.html(JS_CLIQUE_PD.replace("%WIN%", "window"), unsafe_allow_javascript=True)
+        except TypeError:  # Streamlit mais antigo, sem unsafe_allow_javascript
+            components.html(JS_CLIQUE_PD.replace("%WIN%", "window.parent"), height=0)
 
 
 def gerar_relatorio_pd_excel(df_filtrado):
@@ -6348,6 +6441,20 @@ elif st.session_state["tela_atual"] == "Programa de Desembolso (PD)":
         filtrado_pd = filtrar_df_pd(dados_pd)
         if busca_pd:
             filtrado_pd = buscar_por_numero(dados_pd, "Número PD", busca_pd)
+        else:
+            # Filtros por clique nas tabelas-resumo (UG pagadora e Fonte).
+            # Se o item clicado deixou de existir por causa dos filtros da barra lateral, a seleção é descartada.
+            for chave_clique_pd, (coluna_clique_pd, _) in COLUNAS_CLIQUE_PD.items():
+                estado_clique_pd = f"clique_pd_{chave_clique_pd}"
+                valor_clique_pd = st.session_state.get(estado_clique_pd)
+                if not valor_clique_pd or coluna_clique_pd not in filtrado_pd.columns:
+                    continue
+                if valor_clique_pd not in set(filtrado_pd[coluna_clique_pd].astype(str)):
+                    st.session_state[estado_clique_pd] = None
+                    continue
+                filtrado_pd = filtrado_pd[
+                    filtrado_pd[coluna_clique_pd].astype(str) == valor_clique_pd
+                ]
 
         if st.sidebar.button("🔄 Atualizar dados de PD", key="atualizar_pd"):
             carregar_dados_pd.clear()
@@ -6465,16 +6572,32 @@ elif st.session_state["tela_atual"] == "Programa de Desembolso (PD)":
         with coluna_credor_pd:
             renderizar_tabela_credor_pd(filtrado_pd)
         with coluna_resumos_pd:
-            renderizar_tabela_resumo_pd(
+            # Aviso dos filtros ativos por clique + botão para limpar.
+            ativos_clique_pd = [
+                f"{nome_clique_pd}: {st.session_state.get(f'clique_pd_{chave_clique_pd}')}"
+                for chave_clique_pd, (_, nome_clique_pd) in COLUNAS_CLIQUE_PD.items()
+                if st.session_state.get(f"clique_pd_{chave_clique_pd}")
+            ]
+            if ativos_clique_pd:
+                st.info("🔎 Filtrando por clique — " + " • ".join(ativos_clique_pd))
+                st.button(
+                    "✕ Limpar seleção das tabelas",
+                    key="btn_limpar_cliques_pd",
+                    on_click=_limpar_cliques_pd,
+                    use_container_width=True,
+                )
+            renderizar_tabela_resumo_pd_clicavel(
                 resumo_pd("UG Pagadora", "UG pagadora"),
                 "UG pagadora",
                 "UG pagadora",
+                "ug",
             )
             st.markdown("<div style='height: 14px;'></div>", unsafe_allow_html=True)
-            renderizar_tabela_resumo_pd(
+            renderizar_tabela_resumo_pd_clicavel(
                 resumo_pd("Fonte", "Fonte"),
                 "Fonte",
                 "Fonte",
+                "fonte",
             )
 
 elif st.session_state["tela_atual"] == "Relatório 009717":
