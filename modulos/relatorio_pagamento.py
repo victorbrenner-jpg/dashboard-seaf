@@ -16,6 +16,7 @@ from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.platypus import (Image, KeepTogether, Paragraph, SimpleDocTemplate,
                                 Spacer, Table, TableStyle)
 
@@ -84,19 +85,45 @@ def resumos(dados):
     return credor, pds, por
 
 
+TAM_FONTE = 8.5
+TAM_MINIMO = 6.0
+FOLGA = 8  # pontos: padding lateral das células (4 + 4)
+
+
+def _caber(texto, fonte, tamanho, largura):
+    """Texto numa linha só: reduz a fonte até TAM_MINIMO; se ainda assim não couber, corta com reticências."""
+    disponivel = largura - FOLGA - 1
+    while tamanho > TAM_MINIMO and stringWidth(texto, fonte, tamanho) > disponivel:
+        tamanho -= 0.25
+    if stringWidth(texto, fonte, tamanho) > disponivel:
+        while texto and stringWidth(texto + "…", fonte, tamanho) > disponivel:
+            texto = texto[:-1]
+        texto = texto.rstrip() + "…"
+    return texto, tamanho
+
+
+def _cabe_em_uma_linha(textos, larguras_col, fonte="Helvetica"):
+    """True se todos os textos da coluna cabem sem reduzir a fonte."""
+    return all(stringWidth(t, fonte, TAM_FONTE) <= larguras_col - FOLGA - 1 for t in textos)
+
+
 def _tabela(linhas, larguras, alinhamentos):
-    """Tabela com cabeçalho azul e última linha (TOTAL GERAL) em cinza."""
-    base = ParagraphStyle("c", fontName="Helvetica", fontSize=8.5, leading=10.5)
+    """Tabela com cabeçalho azul e última linha (TOTAL GERAL) em cinza.
+
+    Cada célula fica em UMA linha: o texto nunca quebra, a fonte encolhe só
+    nas células que não cabem (padrão visual igual para o resto da tabela)."""
     celulas = []
     for i, linha in enumerate(linhas):
         negrito = i == 0 or i == len(linhas) - 1
-        celulas.append([
-            Paragraph(escape(str(valor)), ParagraphStyle(
-                "x", parent=base, alignment=alinhamentos[j],
-                fontName="Helvetica-Bold" if negrito else "Helvetica",
-                textColor=colors.white if i == 0 else colors.black))
-            for j, valor in enumerate(linha)
-        ])
+        fonte = "Helvetica-Bold" if negrito else "Helvetica"
+        linha_pdf = []
+        for j, valor in enumerate(linha):
+            texto, tamanho = _caber(str(valor), fonte, TAM_FONTE, larguras[j])
+            linha_pdf.append(Paragraph(escape(texto), ParagraphStyle(
+                "x", fontName=fonte, fontSize=tamanho, leading=tamanho * 1.235,  # entrelinha proporcional: o texto reduzido continua centralizado
+                alignment=alinhamentos[j],
+                textColor=colors.white if i == 0 else colors.black)))
+        celulas.append(linha_pdf)
     tabela = Table(celulas, colWidths=larguras, repeatRows=1)
     tabela.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), AZUL),
@@ -156,7 +183,8 @@ def gerar_pdf(dados, data_pagamento):
 
     # A lista de credores pode ocupar várias páginas; os resumos vêm depois dela
     # quando ela é longa, e ao lado dela (como na planilha) quando é curta.
-    if len(credor) <= 22:
+    nomes_cabem = _cabe_em_uma_linha(credor["Credor"].tolist(), esq * 0.70)
+    if len(credor) <= 22 and nomes_cabem:
         pilha = []
         for tabela in laterais:
             pilha += [tabela, Spacer(1, 4 * mm)]
@@ -171,7 +199,7 @@ def gerar_pdf(dados, data_pagamento):
             [["Nome do Credor", "GD", "Valor Total"]]
             + [[r.Credor, r.GD, _brl(r.Valor)] for r in credor.itertuples()]
             + [["TOTAL GERAL", "", total]],
-            [largura * 0.70, largura * 0.10, largura * 0.20], [0, TA_CENTER, TA_RIGHT]))
+            [largura * 0.78, largura * 0.07, largura * 0.15], [0, TA_CENTER, TA_RIGHT]))
         for tabela in laterais:
             elementos += [Spacer(1, 5 * mm), KeepTogether(tabela)]
 
