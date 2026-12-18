@@ -13,12 +13,12 @@ import pandas as pd
 import streamlit as st
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_RIGHT
-from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfbase.pdfmetrics import stringWidth
-from reportlab.platypus import (Image, KeepTogether, Paragraph, SimpleDocTemplate,
-                                Spacer, Table, TableStyle)
+from reportlab.platypus import (BaseDocTemplate, Frame, FrameBreak, NextPageTemplate,
+                                PageTemplate, Paragraph, Spacer, Table, TableStyle)
 
 from modulos import conferencia, ob_base
 
@@ -102,11 +102,6 @@ def _caber(texto, fonte, tamanho, largura):
     return texto, tamanho
 
 
-def _cabe_em_uma_linha(textos, larguras_col, fonte="Helvetica"):
-    """True se todos os textos da coluna cabem sem reduzir a fonte."""
-    return all(stringWidth(t, fonte, TAM_FONTE) <= larguras_col - FOLGA - 1 for t in textos)
-
-
 def _tabela(linhas, larguras, alinhamentos):
     """Tabela com cabeçalho azul e última linha (TOTAL GERAL) em cinza.
 
@@ -138,70 +133,79 @@ def _tabela(linhas, larguras, alinhamentos):
 
 
 def gerar_pdf(dados, data_pagamento):
+    """PDF no modelo do SIAFIM: credores à esquerda e os totais ao lado (1ª página).
+
+    Se a lista de credores for maior que a página, ela continua nas páginas
+    seguintes na mesma largura e com o cabeçalho repetido."""
     credor, pds, por = resumos(dados)
     total = _brl(dados["Valor"].sum())
     saida = io.BytesIO()
-    doc = SimpleDocTemplate(saida, pagesize=landscape(A4), leftMargin=10 * mm,
-                            rightMargin=10 * mm, topMargin=10 * mm, bottomMargin=10 * mm,
-                            title="Relatório de Pagamento")
-    largura = doc.width
 
-    titulo = ParagraphStyle("t", fontName="Helvetica-Bold", fontSize=15, leading=19,
-                            textColor=colors.white)
-    barra = Table([[Paragraph("Relatório de Pagamento", titulo),
-                    Paragraph(f"{data_pagamento:%d/%m/%Y}",
-                              ParagraphStyle("d", parent=titulo, alignment=TA_RIGHT))]],
-                  colWidths=[largura * 0.7, largura * 0.3])
-    barra.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), AZUL),
-                               ("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
+    pag_l, pag_a = A4  # retrato, como no relatório original
+    margem = 10 * mm
+    largura = pag_l - 2 * margem
+    esq = largura * 0.70
+    folga = 5 * mm
+    lado = largura - esq - folga
 
-    elementos = []
-    if FAIXA.exists():
-        elementos.append(Image(str(FAIXA), width=largura, height=largura * 75 / 1087))
-        elementos.append(Spacer(1, 2 * mm))
-    elementos += [barra, Spacer(1, 5 * mm)]
+    # Cabeçalho (faixa + barra azul) desenhado direto na página, só na 1ª.
+    alt_faixa = largura * 75 / 1087 if FAIXA.exists() else 0
+    alt_barra = 9 * mm
+    y_faixa = pag_a - margem - alt_faixa
+    y_barra = y_faixa - (2 * mm if alt_faixa else 0) - alt_barra
+    topo_corpo = y_barra - 5 * mm
 
-    esq = largura * 0.72
+    def cabecalho(canvas, _doc):
+        canvas.saveState()
+        if alt_faixa:
+            canvas.drawImage(str(FAIXA), margem, y_faixa, width=largura, height=alt_faixa,
+                             mask="auto")
+        canvas.setFillColor(AZUL)
+        canvas.rect(margem, y_barra, largura, alt_barra, stroke=0, fill=1)
+        canvas.setFillColor(colors.white)
+        canvas.setFont("Helvetica-Bold", 15)
+        base = y_barra + (alt_barra - 11) / 2
+        canvas.drawString(margem + 6, base, "Relatório de Pagamento")
+        canvas.drawRightString(margem + largura - 6, base, f"{data_pagamento:%d/%m/%Y}")
+        canvas.restoreState()
+
+    def quadro(x, y, w, h, nome):
+        return Frame(x, y, w, h, id=nome, leftPadding=0, rightPadding=0,
+                     topPadding=0, bottomPadding=0)
+
+    doc = BaseDocTemplate(saida, pagesize=A4, leftMargin=margem, rightMargin=margem,
+                          topMargin=margem, bottomMargin=margem, title="Relatório de Pagamento")
+    doc.addPageTemplates([
+        PageTemplate(id="Primeira", onPage=cabecalho, frames=[
+            quadro(margem + esq + folga, margem, lado, topo_corpo - margem, "totais"),
+            quadro(margem, margem, esq, topo_corpo - margem, "credores")]),
+        PageTemplate(id="Demais", frames=[
+            quadro(margem, margem, esq, pag_a - 2 * margem, "credores_cont")]),
+    ])
+
     principal = _tabela(
         [["Nome do Credor", "GD", "Valor Total"]]
         + [[r.Credor, r.GD, _brl(r.Valor)] for r in credor.itertuples()]
         + [["TOTAL GERAL", "", total]],
-        [esq * 0.70, esq * 0.10, esq * 0.20], [0, TA_CENTER, TA_RIGHT])
+        [esq * 0.74, esq * 0.07, esq * 0.19], [0, TA_CENTER, TA_RIGHT])
 
-    lado = largura - esq - 5 * mm
     colunas = [lado * 0.48, lado * 0.52]
     alinhar = [TA_CENTER, TA_RIGHT]
     laterais = [_tabela(
         [["UG", "Quantidade de PDs"]]
         + [[r.UG, r.PD] for r in pds.itertuples()]
-        + [["TOTAL GERAL", int(pds["PD"].sum())]], colunas, [TA_CENTER, TA_CENTER])]
+        + [["TOTAL GERAL", int(pds["PD"].sum())]], [lado * 0.40, lado * 0.60],
+        [TA_CENTER, TA_CENTER])]
     for coluna, nome, rotulo in (("UG", "UG", "Total por UG"), ("GD", "GD", "Total por GD"),
                                  ("Fonte", "Fonte Despesa", "Total por Fonte")):
         linhas = [[r[0], _brl(r[1])] for r in por[coluna].itertuples(index=False)]
         laterais.append(_tabela([[nome, rotulo]] + linhas + [["TOTAL GERAL", total]],
                                 colunas, alinhar))
 
-    # A lista de credores pode ocupar várias páginas; os resumos vêm depois dela
-    # quando ela é longa, e ao lado dela (como na planilha) quando é curta.
-    nomes_cabem = _cabe_em_uma_linha(credor["Credor"].tolist(), esq * 0.70)
-    if len(credor) <= 22 and nomes_cabem:
-        pilha = []
-        for tabela in laterais:
-            pilha += [tabela, Spacer(1, 4 * mm)]
-        corpo = Table([[principal, "", pilha]], colWidths=[esq, 5 * mm, lado])
-        corpo.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP")]
-                                  + [(p, (0, 0), (-1, -1), 0) for p in
-                                     ("LEFTPADDING", "RIGHTPADDING", "TOPPADDING",
-                                      "BOTTOMPADDING")]))
-        elementos.append(corpo)
-    else:
-        elementos.append(_tabela(
-            [["Nome do Credor", "GD", "Valor Total"]]
-            + [[r.Credor, r.GD, _brl(r.Valor)] for r in credor.itertuples()]
-            + [["TOTAL GERAL", "", total]],
-            [largura * 0.78, largura * 0.07, largura * 0.15], [0, TA_CENTER, TA_RIGHT]))
-        for tabela in laterais:
-            elementos += [Spacer(1, 5 * mm), KeepTogether(tabela)]
+    elementos = [NextPageTemplate("Demais")]
+    for tabela in laterais:
+        elementos += [tabela, Spacer(1, 4 * mm)]
+    elementos += [FrameBreak(), principal]
 
     doc.build(elementos)
     return saida.getvalue()
