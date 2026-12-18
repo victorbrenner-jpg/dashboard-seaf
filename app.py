@@ -25,6 +25,16 @@ except Exception:  # matriz nova indisponível: o app usa as tabelas antigas
     ob_matriz_despesas = None
 
 
+def normalizar_marcador(valor):
+    import re
+    import unicodedata
+    if valor is None:
+        return ""
+    s = unicodedata.normalize("NFC", str(valor))
+    s = re.sub(r"\s+", " ", s).strip()
+    return s.rstrip(" .;,")
+
+
 def assinatura_exportacao(df: pd.DataFrame, *contexto: object) -> tuple:
     """Identifica o recorte que originou um arquivo preparado na sessão.
 
@@ -4610,6 +4620,7 @@ elif st.session_state["tela_atual"] == "Liquidação (NL)":
             df_merged["Marcador_Fonte_Relacao"] != "",
             df_merged["Marcador_Fonte_Base2"],
         )
+        df_merged["Marcador_Fonte_Relacao"] = df_merged["Marcador_Fonte_Relacao"].map(normalizar_marcador)
         df_merged["Marcador_Fonte_Relacao"] = (
             df_merged["Marcador_Fonte_Relacao"]
             .replace("", "NÃO INFORMADO")
