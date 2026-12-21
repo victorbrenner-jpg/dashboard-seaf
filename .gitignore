@@ -2,3 +2,16 @@ __pycache__/
 *.py[cod]
 .streamlit/secrets.toml
 modelos/modelos/
+
+# ==========================================
+# CREDENCIAIS E ARQUIVOS DA AUTOMACAO QLIKVIEW
+# ==========================================
+.env
+.env.*
+!.env.example
+credenciais-google/
+*service-account*.json
+*credenciais*.json
+perfil_chrome/
+downloads/
+log_execucao*
