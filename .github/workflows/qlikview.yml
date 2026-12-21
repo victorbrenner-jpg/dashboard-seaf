@@ -37,6 +37,13 @@ jobs:
 
       - name: Instalar navegador Chromium
         run: python -m playwright install --with-deps chromium
+      - name: Diagnosticar acesso ao QlikView
+        run: |
+          echo "=== TESTE DNS ==="
+          getent hosts biseplag.recife.pe.gov.br || true
+
+          echo "=== TESTE HTTPS ==="
+          curl -Iv --connect-timeout 15 --max-time 20 https://biseplag.recife.pe.gov.br/ || true
 
       - name: Executar automacao QlikView
         env:
