@@ -45,6 +45,9 @@ jobs:
           echo "=== TESTE HTTPS ==="
           curl -Iv --connect-timeout 15 --max-time 20 https://biseplag.recife.pe.gov.br/ || true
 
+          echo "=== TESTE GET CONSULTA QLIKVIEW ==="
+          curl -v -L --connect-timeout 15 --max-time 40 -o /dev/null "https://biseplag.recife.pe.gov.br/QvAJAXZfc/opendoc.htm?document=dof-seom%5C1%20-%20dof%20-%20dados%20orcam.%20finan.qvw&host=QVS%40tico" || true
+
       - name: Executar automacao QlikView
         env:
           MES: ${{ inputs.mes }}
