@@ -79,7 +79,9 @@ def carregar(ano):
 
 
 def resumos(dados):
-    credor = dados.groupby(["Credor", "GD"], as_index=False)["Valor"].sum()
+    credor = (dados.groupby(["Credor", "GD"], as_index=False)["Valor"].sum()
+              .sort_values(["Valor", "Credor"], ascending=[False, True], kind="stable")
+              .reset_index(drop=True))
     pds = dados[dados["PD"].ne("")].groupby("UG", as_index=False)["PD"].nunique()
     por = {c: dados.groupby(c, as_index=False)["Valor"].sum() for c in ("UG", "GD", "Fonte")}
     return credor, pds, por
@@ -119,7 +121,9 @@ def _tabela(linhas, larguras, alinhamentos):
                 alignment=alinhamentos[j],
                 textColor=colors.white if i == 0 else colors.black)))
         celulas.append(linha_pdf)
-    tabela = Table(celulas, colWidths=larguras, repeatRows=1)
+    # O cabeçalho aparece apenas no início da tabela; em páginas seguintes,
+    # a relação continua diretamente, sem repetir Nome do Credor / GD / Valor Total.
+    tabela = Table(celulas, colWidths=larguras, repeatRows=0)
     tabela.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), AZUL),
         ("BACKGROUND", (0, -1), (-1, -1), CINZA),
@@ -136,7 +140,8 @@ def gerar_pdf(dados, data_pagamento):
     """PDF no modelo do SIAFIM: credores à esquerda e os totais ao lado (1ª página).
 
     Se a lista de credores for maior que a página, ela continua nas páginas
-    seguintes na mesma largura e com o cabeçalho repetido."""
+    seguintes na mesma largura, sem repetir o cabeçalho da lista. O total geral
+    permanece como última linha, depois do último credor."""
     credor, pds, por = resumos(dados)
     total = _brl(dados["Valor"].sum())
     saida = io.BytesIO()
