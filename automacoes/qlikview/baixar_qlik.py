@@ -1026,7 +1026,7 @@ def main():
             context = p.chromium.launch_persistent_context(
                 str(PERFIL),
                 headless=True,
-                chromium_sandbox=True,
+                chromium_sandbox=False,
                 accept_downloads=True,
                 viewport={"width": 1920, "height": 1080},
                 # Cobre o login pela janela do próprio navegador.
