@@ -1,6 +1,6 @@
 """Tela Relatório 009717, montada a partir da base de Pagamentos (OB).
 
-O usuário escolhe a data de pagamento (Data Emissão da OB) e a fonte, confere o
+O usuário escolhe o período de pagamento (Data Emissão da OB) e a fonte, confere o
 que foi encontrado na tela e gera o PDF no layout da aba RELATORIO_SIAFIN.
 """
 import datetime
@@ -136,7 +136,14 @@ def _tabela(linhas, larguras, alinhamentos):
     return tabela
 
 
-def gerar_pdf(dados, data_pagamento):
+def _periodo(inicio, fim, separador=" a ", formato="%d/%m/%Y"):
+    """Texto do período: uma data só quando início e fim são o mesmo dia."""
+    if inicio == fim:
+        return format(inicio, formato)
+    return f"{inicio:{formato}}{separador}{fim:{formato}}"
+
+
+def gerar_pdf(dados, inicio, fim=None):
     """PDF no modelo do SIAFIM: credores à esquerda e os totais ao lado (1ª página).
 
     Se a lista de credores for maior que a página, ela continua nas páginas
@@ -171,7 +178,7 @@ def gerar_pdf(dados, data_pagamento):
         canvas.setFont("Helvetica-Bold", 15)
         base = y_barra + (alt_barra - 11) / 2
         canvas.drawString(margem + 6, base, "Relatório de Pagamento")
-        canvas.drawRightString(margem + largura - 6, base, f"{data_pagamento:%d/%m/%Y}")
+        canvas.drawRightString(margem + largura - 6, base, _periodo(inicio, fim or inicio))
         canvas.restoreState()
 
     def quadro(x, y, w, h, nome):
@@ -237,11 +244,12 @@ def _card(coluna, titulo, valor, descricao, cor):
 
 def _tabela_tela(selecao):
     linhas = []
-    for r in selecao.sort_values(["Credor", "OB"]).itertuples():
-        celulas = "".join(f"<td>{html.escape(t)}</td>" for t in (r.Fonte_Nome, r.Credor, r.Natureza))
+    for r in selecao.sort_values(["Data", "Credor", "OB"]).itertuples():
+        textos = (f"{r.Data:%d/%m/%Y}", r.Fonte_Nome, r.Credor, r.Natureza)
+        celulas = "".join(f"<td>{html.escape(t)}</td>" for t in textos)
         linhas.append(f"<tr>{celulas}<td class='v'>{_brl(r.Valor)}</td><td>{html.escape(r.OB)}</td>"
                       "<td><span class='pago'>✅ Pago</span></td></tr>")
-    cabecalho = "".join(f"<th>{c}</th>" for c in ("Fonte", "Credor", "Natureza", "Valor", "OB", "Status OB"))
+    cabecalho = "".join(f"<th>{c}</th>" for c in ("Data", "Fonte", "Credor", "Natureza", "Valor", "OB", "Status OB"))
     # HTML em uma linha só, para o Markdown não tratar recuos como bloco de código.
     st.markdown(CSS_TABELA.replace("\n", "") + f"<div class='rp-wrap'><table class='rp'><tr>{cabecalho}</tr>"
                 + "".join(linhas) + "</table></div>", unsafe_allow_html=True)
@@ -255,11 +263,13 @@ def renderizar():
     c_data, c_fonte, c_atualizar, c_pdf, c_conferir = st.columns(
         [0.8, 1.7, 0.9, 1.0, 1.0], vertical_alignment="bottom")
     with c_data:
-        dia = st.date_input(
-            "Data de pagamento",
-            value=min(max(hoje, datetime.date(min(anos), 1, 1)), datetime.date(max(anos), 12, 31)),
+        padrao = min(max(hoje, datetime.date(min(anos), 1, 1)), datetime.date(max(anos), 12, 31))
+        periodo = st.date_input(
+            "Período de pagamento",
+            value=(padrao, padrao),
+            help="Clique na data inicial e depois na final. Para um único dia, clique nele duas vezes.",
             min_value=datetime.date(min(anos), 1, 1), max_value=datetime.date(max(anos), 12, 31),
-            format="DD/MM/YYYY", key="relpag_data")
+            format="DD/MM/YYYY", key="relpag_periodo")
     with c_atualizar:
         st.button("🔄 Atualizar relatório", type="primary", use_container_width=True,
                   on_click=carregar.clear, key="btn_atualizar_relatorio_009717")
@@ -269,36 +279,43 @@ def renderizar():
             st.session_state["mostrar_conferencia_ob_009717"] = True
             st.rerun()
 
+    if len(periodo) != 2:
+        st.info("Escolha também a data final do período.")
+        return
+    inicio, fim = periodo
+
     try:
         with st.spinner("Consultando a base de Pagamentos (OB)..."):
-            dados, atualizado_em = carregar(dia.year)
+            partes = [carregar(ano) for ano in range(inicio.year, fim.year + 1)]
+            dados = pd.concat([p[0] for p in partes], ignore_index=True)
+            atualizado_em = partes[-1][1]
     except Exception as erro:
         st.error(f"Não foi possível ler a base de Pagamentos (OB): {erro}")
         return
 
-    do_dia = dados[dados["Data"] == dia]
+    do_periodo = dados[dados["Data"].map(lambda d: pd.notna(d) and inicio <= d <= fim)]
     with c_fonte:
-        fontes = st.multiselect("Fonte", sorted(do_dia["Fonte"].unique()),
-                                placeholder="Todas as fontes", key=f"relpag_fonte_{dia}")
+        fontes = st.multiselect("Fonte", sorted(do_periodo["Fonte"].unique()),
+                                placeholder="Todas as fontes", key=f"relpag_fonte_{inicio}_{fim}")
     incluir_retencao = st.checkbox("Incluir retenções", value=True, key="relpag_retencao")
 
-    selecao = do_dia[do_dia["Fonte"].isin(fontes)] if fontes else do_dia
+    selecao = do_periodo[do_periodo["Fonte"].isin(fontes)] if fontes else do_periodo
     if not incluir_retencao:
         selecao = selecao[selecao["Tipo"] != "RETENÇÃO"]
 
     # O PDF só é montado com o que está em exibição.
     with c_pdf:
-        assinatura = (dia, int(pd.util.hash_pandas_object(selecao, index=False).sum()))
+        assinatura = (inicio, fim, int(pd.util.hash_pandas_object(selecao, index=False).sum()))
         if st.button("📄 Gerar PDF", use_container_width=True, disabled=selecao.empty,
                      key="btn_exportar_pdf_009717"):
-            st.session_state["relpag_pdf"] = (assinatura, gerar_pdf(selecao, dia))
+            st.session_state["relpag_pdf"] = (assinatura, gerar_pdf(selecao, inicio, fim))
 
     st.caption(f"Base consultada em: {atualizado_em}")
 
     if selecao.empty:
         ultima = dados["Data"].dropna().max()
         complemento = f" A data mais recente na base é {ultima:%d/%m/%Y}." if pd.notna(ultima) else ""
-        st.info(f"Nenhum pagamento encontrado em {dia:%d/%m/%Y} com esses filtros.{complemento}")
+        st.info(f"Nenhum pagamento encontrado em {_periodo(inicio, fim)} com esses filtros.{complemento}")
         return
 
     total = selecao["Valor"].sum()
@@ -316,6 +333,6 @@ def renderizar():
     if guardado and guardado[0] == assinatura:
         c_baixar.download_button(
             "⬇️ Baixar PDF consolidado", data=guardado[1], mime="application/pdf",
-            file_name=f"Relatorio_009717_{dia:%d-%m-%Y}.pdf",
+            file_name=f"Relatorio_009717_{_periodo(inicio, fim, '_a_', '%d-%m-%Y')}.pdf",
             use_container_width=True, key="download_pdf_009717")
     _tabela_tela(selecao)
