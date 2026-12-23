@@ -17,7 +17,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 import textwrap
 
-from modulos import conferencia, home, monitoramento_dea, monitoramento_fnde, relatorio_mde, relatorio_credores, ob_base, ob_ritmo_fontes, tabela_credores, tabela_acoes, relatorio_pagamento
+from modulos import conferencia, home, monitoramento_dea, monitoramento_fnde, relatorio_mde, relatorio_credores, ob_base, ob_ritmo_fontes, tabela_credores, tabela_acoes, relatorio_pagamento, ob_objetos
 
 try:
     from modulos import ob_matriz_despesas
@@ -3794,6 +3794,7 @@ elif st.session_state["tela_atual"] == "Pagamentos (OB)":
     df_filtrado = filtrar_df_ob(df_base)
     if busca_ob:
         df_filtrado = buscar_por_numero(df_base, "Número", busca_ob)
+    df_filtrado = ob_objetos.aplicar_clique(df_filtrado)
 
     # O relatório usa exatamente o mesmo dataframe dos cards, gráficos e
     # demonstrativos da tela. Portanto, qualquer filtro aplicado ou pagamento
@@ -4402,6 +4403,10 @@ elif st.session_state["tela_atual"] == "Pagamentos (OB)":
                     help="Exporta a relação de credores conforme os filtros aplicados.",
                 )
         st.markdown(html_credores, unsafe_allow_html=True)
+
+        st.markdown("<br>", unsafe_allow_html=True)
+        st.markdown("### 🧾 5. Pagamentos por Objeto")
+        ob_objetos.renderizar(df_filtrado, formatar_brl)
 
 elif st.session_state["tela_atual"] == "Liquidação (NL)":
     LINK_PLANILHA_1 = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTWnQkc7oF-YdXKoVTiYeUPYDHGzaeQaiEGqX6fNmB29mkzcd1kAvZVMujFDf02y7j1X8UJzqglAzTL/pub?gid=1892412645&single=true&output=csv"
