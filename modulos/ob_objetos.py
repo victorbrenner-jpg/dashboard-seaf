@@ -84,7 +84,7 @@ td{padding:10px 12px;border-top:1px solid #f1f5f9}
 <div id="lista"></div><div class="rodape"><span id="rotulo"></span><span id="soma"></span></div></div></div>
 <script>
 const DADOS = __DADOS__;
-const abertos = new Set(DADOS.length ? [0] : []);
+const abertos = new Set();
 const $ = id => document.getElementById(id);
 const moeda = v => v.toLocaleString("pt-BR", {style:"currency", currency:"BRL"});
 function el(tag, classe, texto){const e=document.createElement(tag); if(classe)e.className=classe; if(texto!==undefined)e.textContent=texto; return e;}
